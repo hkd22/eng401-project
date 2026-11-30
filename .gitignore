@@ -1,0 +1,11 @@
+.pio/
+.vscode/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+data/raw/*
+data/processed/*
+!data/**/.gitkeep
+dist/
+firmware/include/secrets.h
