@@ -104,16 +104,16 @@ Tooling lives in the repo venv `.venv/` (PlatformIO, pytest, pyproj). Setup:
 - Release for hardware team: `tools/make_release.sh <env> <tag>` → `dist/<tag>/eng401-<tag>.bin` (flash at 0x0), then `git tag <tag>`
 
 ## Unknowns / assumptions (keep updated)
-| # | Item | Current assumption | How to resolve |
-|---|------|--------------------|----------------|
-| U1 | GNSS model | **Decided: u-blox NEO-M8N** (parts list is the baseline, list still awaiting instructor approval). Generic NMEA @ 9600 baud, 1 Hz; accept $GP/$GN/$GL talkers | Diag firmware prints raw NMEA |
-| U2 | M8N connector is 6-pin 1.25 mm (drone type); pinout unknown, often includes a compass on I²C (SDA/SCL) | Use only VCC, GND, TX, RX; leave compass unconnected at first | Photo of module label / connector |
-| U3 | GNSS module supply voltage (3.3 V or 5 V) | Do not assume; check module silkscreen | Photo from hardware team |
-| U4 | PPS pin availability | No PPS → UTC is biased by the receiver's NMEA output latency (tens–~100 ms, not observable without PPS); jitter removed by TimeBase | Module photo |
-| U5 | BME280 I²C address 0x76 vs 0x77 | Driver probes both | Diag I²C scan |
-| U6 | VL53L0X vs VL53L1X (list says "decision pending") | VL53L0X (0x29) | Parts arrival |
-| U7 | Power option A (powerbank) or B (18650) | A | Hardware team |
-| U8 | Field Wi-Fi: laptop hotspot vs phone hotspot vs ESP32 soft-AP | ESP32 joins a phone/laptop hotspot (STA, 2.4 GHz only), credentials via serial console; broadcast + ping discovery, so no IPs needed. Some hotspots block client-to-client or broadcast traffic → test before Week 9 | Field test |
-| U9 | ESP32 USB chip CP2102 vs CH340 (driver for flashing) | Either; guide covers both | Hardware team |
-| U10 | Wokwi support for BME280 / VL53L0X / GNSS | Not supported → mocks in sim | Verify when building wokwi/ |
-| U11 | Current semester week | Plan relative to handout weeks | User |
+| # | Item | Current status (verified 30.11.2026) | Source / next step |
+|---|------|--------------------------------------|--------------------|
+| U1 | GNSS model | **Verified: u-blox M8N** (HW 00080000, SW 2.01), **115200 baud**, 8N1, 1 Hz, `$GN` talkers (`$GPGSV`/`$GLGSV`) | E5 test (B5); open-sky fix test pending |
+| U2 | M8N connector (J3 header) | **Verified:** 1=5V (red), 2=GND (black), 3=GNSS TX→GPIO16 (green, 3.3V), 4=GNSS RX←GPIO17 (yellow, 3.3V); compass wires (orange/white) unconnected | Hardware handoff doc (30.11) |
+| U3 | GNSS & microSD supply voltage | **Verified: 5 V rail** (both have onboard 3.3 V regulators; signal lines are 3.3 V safe). Sensors (GY-521, BME280, VL53L0X) run off ESP32 **3V3** | Lehim El Kitabı rev. 19.11 |
+| U4 | PPS pin availability | No PPS → UTC is biased by the receiver's NMEA output latency (tens–~100 ms, not observable without PPS); jitter removed by TimeBase | Module hardware |
+| U5 | I²C bus devices (SDA=21, SCL=22, 100 kHz) | **Verified (0 errors / 2000+ reads):** GY-521 MPU clone `0x68` (`WHO_AM_I=0x70`, raw register driver), GY-BME280 `0x76` (CSB=3V3, SDO=GND), GY-530 VL53L0X `0x29` (XSHUT=GPIO25 open-drain) | E3 / B3 / B3b tests |
+| U6 | ToF sensor | **Verified: VL53L0X** (`0x29`, Pololu library). Never drive XSHUT HIGH (2.8 V side) | E3 test |
+| U7 | Power source | **Verified: Option A (USB-C powerbank, 5 V)**, no separate LDO/PTC. Keep SW1 OFF when laptop USB is plugged into ESP32 | Lehim El Kitabı rev. 19.11 |
+| U8 | Field Wi-Fi | ESP32 joins a phone/laptop hotspot (STA, 2.4 GHz only), credentials via serial console; broadcast + ping discovery | Field test pending |
+| U9 | ESP32 board & USB chip | **Verified: ESP32 DevKit V1 (30 pin), CH340** | Aşama C / B1 test |
+| U10 | Wokwi support for BME280 / VL53L0X / GNSS | Not supported → mocks in sim (`wokwi/diagram.json` synced to rev. 19.11 pins) | Verified |
+| U11 | Pending hardware tests | microSD SPI speed (E4: 4 MHz / 1 MHz fallback), open-sky GNSS fix, E2 LED/button log, Stage G power/current, Stage I enclosure IMU axes | Hardware team |

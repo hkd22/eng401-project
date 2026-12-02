@@ -45,12 +45,12 @@ Hazır yazılım dosyaları (`.bin`) **[Releases](../../releases)** sayfasındad
 ![Yazılım mimarisi](docs/report/img/firmware_architecture.png)
 ![Veri akışı](docs/report/img/data_pipeline.png)
 
-- **Firmware (ESP32, FreeRTOS):** her sensör ayrı görevde çalışır. Örnekleme görevi sabit periyotta kayıt
-  üretir (sıra no + µs zaman damgası + UTM). Kayıtlar kuyruklarla SD'ye ve UDP telemetriye gider.
+- **Firmware (ESP32, FreeRTOS):** her sensör ayrı görevde çalışır (Lehim El Kitabı rev. 19.11 as-built pin haritası, u-blox M8N @ 115200 baud, klon/orijinal MPU6050 ham register sürücüsü). Örnekleme görevi sabit periyotta kayıt üretir (sıra no + µs zaman damgası + UTM). Kayıtlar kuyruklarla SD'ye (1 s periyodik flush, butona 2 s uzun basışla güvenli durdurma) ve UDP telemetriye gider.
 - **Zaman:** GNSS UTC ile ESP32'nin monoton saati eşlenir (PPS gerekmez).
 - **UTM:** cihazda kendi Transverse Mercator (Krüger, WGS84) kodumuzla hesaplanır, PC'de `pyproj` ile bağımsız doğrulanır.
-- **PC:** UDP alıcı → CSV + canlı panel (PySide6/pyqtgraph). Analiz betikleri → rapor, grafikler, GeoJSON → QGIS.
-- Veri formatları: [`docs/ICD.md`](docs/ICD.md)
+- **PC Canlı İzleme Paneli (`surveypc.dashboard`):** UDP alıcı → CSV kaydı + **canlı harita** (OpenStreetMap / Esri Uydu / çevrimdışı ızgara altlıkları, güncel konum ve yürünen rota, göreceli UTM sekmesi, canlı sensör grafikleri). Donanım üzerindeki fiziksel butona her kısa basışta o anki GNSS konumuna kalıcı **`P1, P2, P3...`** işaretleri bırakılır; bir noktaya tıklandığında kayıt zamanı, koordinatlar (Lat/Lon + UTM) ve o andaki sensör değerleri bilgi kartında açılır.
+- **Analiz & GIS:** analiz betikleri → rapor, grafikler, GeoJSON → QGIS.
+- Veri formatları: [`docs/ICD.md`](docs/ICD.md) · Donanım pin haritası: [`docs/PINOUT.md`](docs/PINOUT.md)
 
 ## Klasör yapısı
 
@@ -82,8 +82,8 @@ python3 -m venv .venv
 | Firmware derle | `cd firmware && ../.venv/bin/pio run` |
 | Firmware testleri | `cd firmware && ../.venv/bin/pio test -e native` |
 | PC testleri | `cd pc && ../.venv/bin/pytest` |
-| Panel (gerçek cihaz) | `.venv/bin/python -m surveypc.dashboard` |
-| Panel (donanımsız demo) | `.venv/bin/python -m surveypc.dashboard --demo` |
+| Panel (gerçek cihaz) | `.venv/bin/python -m surveypc.dashboard` (Windows: `.venv\Scripts\python -m surveypc.dashboard`) |
+| Panel (donanımsız demo) | `.venv/bin/python -m surveypc.dashboard --demo` (canlı harita + buton simülasyonu ile) |
 | Seri log → CSV | `.venv/bin/python -m surveypc.replay <log.txt> --out data/raw/x.csv` |
 | Tüm analizler | `analysis/run_all.py` dosyasının başındaki açıklamaya bakın |
 

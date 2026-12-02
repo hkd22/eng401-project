@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from .clocksync import pc_now_us
-from .protocol import FLAG_WIFI, PROTOCOL_VERSION, encode_data_json, parse_csv_line
+from .protocol import FLAG_GNSS_FIX, FLAG_WIFI, PROTOCOL_VERSION, encode_data_json, parse_csv_line
 
 DEFAULT_SOURCE = Path(__file__).resolve().parents[2] / "data" / "sample" / "mock_survey.csv"
 
@@ -40,6 +40,7 @@ class VirtualEsp32:
         jitter_ms: float = 0.0,
         seed: int = 1,
         loop: bool = True,
+        auto_mark_every: int = 0,
     ) -> None:
         lines = Path(source).read_text().splitlines()[1:]
         self.rows = [parse_csv_line(line) for line in lines if line.strip()]
@@ -49,6 +50,7 @@ class VirtualEsp32:
         self.delay_us = delay_ms * 1000.0
         self.jitter_us = jitter_ms * 1000.0
         self.loop = loop
+        self.auto_mark_every = auto_mark_every
         self.rng = random.Random(seed)
         # Device clock = µs since "boot"; deliberately unrelated to the PC clock.
         self._boot_pc_us = pc_now_us() - self.rng.randint(5_000_000, 50_000_000)
@@ -60,6 +62,8 @@ class VirtualEsp32:
         self.sent = 0
         self.dropped = 0
         self.pongs = 0
+        self._mark_counter = 0
+        self._pending_mark = 0
         self._outbox: list[tuple[int, int, bytes]] = []  # (send_at_pc_us, tiebreak, payload)
         self._counter = itertools.count()
         self._lock = threading.Lock()
@@ -68,6 +72,13 @@ class VirtualEsp32:
 
     def device_now_us(self) -> int:
         return pc_now_us() - self._boot_pc_us
+
+    def press_button(self) -> int:
+        """Simulate a short physical hardware button press on the next telemetry packet."""
+        with self._lock:
+            self._mark_counter += 1
+            self._pending_mark = self._mark_counter
+            return self._mark_counter
 
     # ------------------------------------------------------------ lifecycle
 
@@ -103,6 +114,7 @@ class VirtualEsp32:
         period = 1.0 / self.rate_hz
         next_t = time.monotonic()
         last_hb = 0.0
+        fix_seen = 0
         for seq in itertools.count():
             if self._stop.is_set() or (not self.loop and seq >= len(self.rows)):
                 return
@@ -110,6 +122,18 @@ class VirtualEsp32:
             rec["seq"] = seq
             rec["t_us"] = self.device_now_us()  # sampling time on the device clock
             rec["flags"] = (rec["flags"] or 0) | FLAG_WIFI
+            has_fix = bool(rec["flags"] & FLAG_GNSS_FIX)
+            if has_fix:
+                fix_seen += 1
+            with self._lock:
+                pending = self._pending_mark
+                if pending:
+                    self._pending_mark = 0
+                elif self.auto_mark_every > 0 and has_fix and (fix_seen == 5 or fix_seen % self.auto_mark_every == 0):
+                    self._mark_counter += 1
+                    pending = self._mark_counter
+            if pending:
+                rec["mark"] = pending
             if self.rng.random() < self.loss:
                 self.dropped += 1
             else:

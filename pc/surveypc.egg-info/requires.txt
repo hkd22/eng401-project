@@ -1,4 +1,11 @@
 pyproj>=3.6
+numpy>=1.26
+matplotlib>=3.8
+pyserial>=3.5
 
 [dev]
 pytest>=7
+
+[gui]
+PySide6==6.7.3
+pyqtgraph==0.13.7

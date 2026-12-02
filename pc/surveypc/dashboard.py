@@ -21,6 +21,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import dashboard_model as m
+from .live_map import LiveMapPanel
 from .receiver import PC_PORT, TelemetryReceiver
 
 COLORS = {m.OK: "#1b7f3b", m.WARN: "#b36b00", m.BAD: "#c0392b", m.NONE: "#555555"}
@@ -53,18 +54,23 @@ class FieldGroup(QtWidgets.QGroupBox):
 
 
 class Dashboard(QtWidgets.QMainWindow):
-    def __init__(self, receiver: TelemetryReceiver) -> None:
+    def __init__(self, receiver: TelemetryReceiver, on_demo_button=None) -> None:
         super().__init__()
         self.rx = receiver
+        self.on_demo_button = on_demo_button
         self.model = m.DashboardModel()
         self.inbox: queue.SimpleQueue = queue.SimpleQueue()
         receiver.on_record = lambda rec, lat: self.inbox.put((rec, lat))
         self.setWindowTitle("ENG401 Survey Dashboard")
-        self.resize(1400, 860)
+        self.resize(1460, 880)
         self._build()
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(REFRESH_MS)
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self.live_map.canvas.tiles.shutdown()
+        super().closeEvent(event)
 
     # ------------------------------------------------------------ layout
 
@@ -82,6 +88,16 @@ class Dashboard(QtWidgets.QMainWindow):
         top.addWidget(self.complete, 2)
         top.addWidget(QtWidgets.QLabel("Latency:"))
         top.addWidget(self.latency, 3)
+        if self.on_demo_button is not None:
+            btn_sim = QtWidgets.QPushButton("Fiziksel Buton Simüle Et (P+)")
+            btn_sim.setStyleSheet(
+                "QPushButton { background-color: #15803d; color: #ffffff; font-weight: 600; "
+                "padding: 5px 12px; border-radius: 5px; }"
+                "QPushButton:hover { background-color: #166534; }"
+            )
+            btn_sim.setToolTip("Donanım üzerindeki fiziksel gözlem noktası butonuna basmayı simüle eder")
+            btn_sim.clicked.connect(self.on_demo_button)
+            top.addWidget(btn_sim, 0)
         root.addLayout(top)
 
         body = QtWidgets.QHBoxLayout()
@@ -99,12 +115,22 @@ class Dashboard(QtWidgets.QMainWindow):
         left.addStretch(1)
         left_w = QtWidgets.QWidget()
         left_w.setLayout(left)
-        left_w.setFixedWidth(430)
+        left_w.setFixedWidth(410)
         body.addWidget(left_w)
 
         pg.setConfigOptions(antialias=True, background="w", foreground="k")
-        plots = pg.GraphicsLayoutWidget()
-        self.track = plots.addPlot(row=0, col=0, rowspan=3, title="Track (UTM, relative)")
+
+        # Center column: live geographic map (default tab) + relative UTM plot tab, plus vertical accel below.
+        center = QtWidgets.QVBoxLayout()
+        center.setContentsMargins(0, 0, 0, 0)
+        center.setSpacing(6)
+
+        self.map_tabs = QtWidgets.QTabWidget()
+        self.live_map = LiveMapPanel()
+        self.map_tabs.addTab(self.live_map, "Canlı Harita (GNSS)")
+
+        utm_widget = pg.GraphicsLayoutWidget()
+        self.track = utm_widget.addPlot(title="Track (UTM, relative)")
         self.track.setAspectLocked(True)
         self.track.showGrid(x=True, y=True, alpha=0.3)
         self.track.setLabel("bottom", "Easting", "m")
@@ -113,9 +139,24 @@ class Dashboard(QtWidgets.QMainWindow):
         self.track_head = self.track.plot(symbol="o", symbolSize=11, symbolBrush="#d62728", pen=None)
         self.track_marks = self.track.plot(symbol="t", symbolSize=13, symbolBrush="#2ca02c", pen=None)
         self.mark_labels: list[pg.TextItem] = []
+        self.map_tabs.addTab(utm_widget, "UTM İz (Göreceli)")
+        center.addWidget(self.map_tabs, 3)
+
+        az_widget = pg.GraphicsLayoutWidget()
+        self.p_az = az_widget.addPlot(title="Vertical acceleration")
+        self.p_az.showGrid(x=True, y=True, alpha=0.3)
+        self.p_az.setLabel("left", "m/s²")
+        self.c_az = self.p_az.plot(pen=pg.mkPen("#7f7f7f", width=1))
+        center.addWidget(az_widget, 1)
+
+        center_w = QtWidgets.QWidget()
+        center_w.setLayout(center)
+
+        # Right column: stacked time-series plots
+        right_plots = pg.GraphicsLayoutWidget()
 
         def small(row: int, title: str, unit: str) -> pg.PlotItem:
-            pl = plots.addPlot(row=row, col=1, title=title)
+            pl = right_plots.addPlot(row=row, col=0, title=title)
             pl.showGrid(x=True, y=True, alpha=0.3)
             pl.setLabel("left", unit)
             return pl
@@ -136,13 +177,16 @@ class Dashboard(QtWidgets.QMainWindow):
         self.p_q.legend.addItem(self.c_hdop, "HDOP")
         self.p_lat = small(3, "Sensor-to-PC latency", "ms")
         self.c_lat = self.p_lat.plot(pen=pg.mkPen("#17becf", width=2))
-        self.p_az = plots.addPlot(row=3, col=0, title="Vertical acceleration")
-        self.p_az.showGrid(x=True, y=True, alpha=0.3)
-        self.p_az.setLabel("left", "m/s²")
-        self.c_az = self.p_az.plot(pen=pg.mkPen("#7f7f7f", width=1))
         for pl in (self.p_dist, self.p_q, self.p_lat, self.p_az):
             pl.setXLink(self.p_env)
-        body.addWidget(plots, 1)
+
+        splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        splitter.addWidget(center_w)
+        splitter.addWidget(right_plots)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        body.addWidget(splitter, 1)
+
         root.addLayout(body, 1)
         self.setCentralWidget(central)
 
@@ -181,6 +225,7 @@ class Dashboard(QtWidgets.QMainWindow):
 
     def _update_plots(self) -> None:
         md = self.model
+        self.live_map.update_state(md.track_latlon, md.marked_points, last_cog=md.last_cog)
         if md.zone:
             self.track.setTitle(f"Track — UTM zone {md.zone}, origin E {md.origin[0]:.0f} N {md.origin[1]:.0f}")
         self.track_line.setData(md.track_e, md.track_n)
@@ -188,8 +233,8 @@ class Dashboard(QtWidgets.QMainWindow):
             self.track_head.setData([md.track_e[-1]], [md.track_n[-1]])
         if len(md.marks) != len(self.mark_labels):
             self.track_marks.setData([e for _, e, _ in md.marks], [n for _, _, n in md.marks])
-            for mark_id, e, n in md.marks[len(self.mark_labels):]:
-                t = pg.TextItem(f"P{mark_id}", color="#2ca02c", anchor=(0, 1))
+            for idx, (mark_id, e, n) in enumerate(md.marks[len(self.mark_labels):], start=len(self.mark_labels) + 1):
+                t = pg.TextItem(f"P{idx}", color="#15803d", anchor=(0, 1))
                 t.setPos(e, n)
                 self.track.addItem(t)
                 self.mark_labels.append(t)
@@ -211,15 +256,24 @@ def main() -> None:
                     help="telemetry CSV log")
     ap.add_argument("--demo", action="store_true", help="start a virtual ESP32 (no hardware needed)")
     ap.add_argument("--demo-rate", type=float, default=2.0)
+    ap.add_argument("--demo-auto-mark", type=int, default=25,
+                    help="in --demo mode, simulate a button press every N GNSS-fixed records (0 to disable)")
     ap.add_argument("--screenshot", type=Path, help="save a PNG after --after seconds and exit")
     ap.add_argument("--after", type=float, default=10.0)
+    ap.add_argument("--select-point", type=int, default=None,
+                    help="open the info popup for point P<N> before saving --screenshot")
     args = ap.parse_args()
 
     app = QtWidgets.QApplication(sys.argv)
     rx = TelemetryReceiver(args.port, args.out)
-    win = Dashboard(rx)
-    win.show()
     devices = []
+
+    def trigger_demo_button() -> None:
+        if devices:
+            devices[0].press_button()
+
+    win = Dashboard(rx, on_demo_button=trigger_demo_button if args.demo else None)
+    win.show()
 
     def start_telemetry() -> None:
         # Start only once the window is up: GUI start-up holds the Python
@@ -228,18 +282,37 @@ def main() -> None:
         if args.demo:
             from .virtual_esp32 import VirtualEsp32
 
-            dev = VirtualEsp32(pc_port=rx.listen_port, rate_hz=args.demo_rate, delay_ms=20, jitter_ms=8, loss=0.02)
+            dev = VirtualEsp32(
+                pc_port=rx.listen_port,
+                rate_hz=args.demo_rate,
+                delay_ms=20,
+                jitter_ms=8,
+                loss=0.02,
+                auto_mark_every=args.demo_auto_mark,
+            )
             dev.start()
             devices.append(dev)
 
     QtCore.QTimer.singleShot(0, start_telemetry)
     if args.screenshot:
-        def shoot() -> None:
+        def prepare_and_shoot() -> None:
             win.refresh()
-            win.grab().save(str(args.screenshot))
-            app.quit()
+            win.live_map.canvas.fit_track()
+            if args.select_point is not None:
+                win.live_map.canvas.select_point(args.select_point, center=False)
+            app.processEvents()
 
-        QtCore.QTimer.singleShot(int(args.after * 1000), shoot)
+            def grab_now() -> None:
+                win.refresh()
+                if args.select_point is not None:
+                    win.live_map.canvas.select_point(args.select_point, center=False)
+                app.processEvents()
+                win.grab().save(str(args.screenshot))
+                app.quit()
+
+            QtCore.QTimer.singleShot(1200, grab_now)
+
+        QtCore.QTimer.singleShot(int(args.after * 1000), prepare_and_shoot)
     code = app.exec()
     for dev in devices:
         dev.stop()

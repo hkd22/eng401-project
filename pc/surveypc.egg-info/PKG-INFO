@@ -4,5 +4,11 @@ Version: 0.0.1
 Summary: ENG401 survey system: PC receiver, dashboard, virtual ESP32, analysis helpers
 Requires-Python: >=3.10
 Requires-Dist: pyproj>=3.6
+Requires-Dist: numpy>=1.26
+Requires-Dist: matplotlib>=3.8
+Requires-Dist: pyserial>=3.5
 Provides-Extra: dev
 Requires-Dist: pytest>=7; extra == "dev"
+Provides-Extra: gui
+Requires-Dist: PySide6==6.7.3; extra == "gui"
+Requires-Dist: pyqtgraph==0.13.7; extra == "gui"

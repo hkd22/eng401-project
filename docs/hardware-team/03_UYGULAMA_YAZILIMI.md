@@ -28,15 +28,18 @@ Cihaz bir **telefon hotspot'una** bağlanır; dashboard'u çalıştıran bilgisa
 | `# NET connected ...` / `# NET disconnected` | Wi-Fi durumu |
 | `42,43012345,2026-11-...` | Bir ölçüm kaydı (her saniye) |
 | `# STAT ...` (10 sn'de bir) | Sağlık raporu: örnekleme aralığı, kayıp, SD, sensör hataları |
-| `# MARK 3` | Butona basıldı, 3 numaralı gözlem noktası |
+| `# MARK 3` | Butona kısa basıldı; 3 numaralı gözlem noktası SD'ye yazılır ve canlı haritada kalıcı `P3` işareti olarak görünür |
+| `# LOG stopped safely (...)` | Butona 2 sn uzun basıldı; SD dosyası güvenle kapatıldı, güç kesilebilir (tekrar uzun basış kaydı sürdürür) |
 
-## 4. LED'ler
-| LED | Anlamı |
+## 4. LED'ler ve Buton
+| Parça | Anlamı |
 |---|---|
-| Yeşil **sürekli** | GNSS konumu var (fix) |
-| Yeşil **yanıp sönüyor** | Saat biliniyor, konum yok (açık alana çıkın, bekleyin) |
-| Mavi kısa yanıp sönme | Kayıt yazıldı (her saniye) |
-| Kırmızı | Bir sensörde veya SD kartta sorun var |
+| Yeşil LED **sürekli** | GNSS konumu var (fix) |
+| Yeşil LED **yanıp sönüyor** | Saat biliniyor, konum yok (açık alana çıkın, bekleyin) |
+| Mavi LED kısa yanıp sönme | Kayıt yazıldı (her saniye); kayıt durdurulduğunda söner |
+| Kırmızı LED | Bir sensörde veya SD kartta sorun var |
+| Buton **kısa basış** | O anki GNSS konumuna gözlem noktası işareti bırakır (`P1, P2, P3...`) |
+| Buton **2 sn uzun basış** | SD kaydını güvenle durdurur (gücü kesmeden önce kullanın) / yeniden başlatır |
 
 ## 5. Bilgisayar tarafı (dashboard) — bir kez kurulum
 **Windows:**
@@ -53,8 +56,9 @@ Cihaz bir **telefon hotspot'una** bağlanır; dashboard'u çalıştıran bilgisa
 **macOS:** `python3 -m venv .venv && .venv/bin/pip install -e "pc[gui]"`, sonra
 `.venv/bin/python -m surveypc.dashboard`.
 
-Cihazdan veri gelince üstte yeşil **Connected** görünür. Dashboard aynı anda `data/processed/telemetry_*.csv`
-dosyasına kayıt yapar — **saha sonrası bu dosyayı da gönderin** (gecikme ölçümü bundan çıkar).
+Cihazdan veri gelince üstte yeşil **Connected** görünür. Orta paneldeki **Canlı Harita (GNSS)** sekmesinde cihazın güncel konumu ve yürüdüğü rota canlı izlenir (altlık olarak OpenStreetMap, Uydu veya internetsiz ortam için Izgara seçilebilir; ikinci sekmede göreceli UTM izi vardır). Donanımdaki fiziksel butona her kısa basışta haritada kalıcı **`P1, P2, P3...`** işaretleri bırakılır; bir noktaya tıklandığında kayıt zamanı, koordinatlar ve o andaki sensör değerleri açılır.
+
+Dashboard aynı anda `data/processed/telemetry_*.csv` dosyasına kayıt yapar — **saha sonrası bu dosyayı da gönderin** (gecikme ölçümü bundan çıkar).
 
 **Uzun seri port kaydı** (statik GNSS testi vb.): `.venv\Scripts\python -m surveypc.serial_log --list`
 ile portu bulun (ör. COM5), sonra `.venv\Scripts\python -m surveypc.serial_log --port COM5 --out kayit.txt`.

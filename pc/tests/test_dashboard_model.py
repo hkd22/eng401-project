@@ -80,3 +80,45 @@ def test_placeholder_hdop_is_not_plotted(golden):
     model = m.DashboardModel()
     model.add(dict(full, hdop=99.99))
     assert math.isnan(model.series["hdop"][0])
+
+
+def test_marked_points_store_coords_time_and_sensors(golden):
+    full, degraded = golden_rows(golden)
+    model = m.DashboardModel()
+    model.add(full)
+    p1_rec = dict(full, seq=43, t_us=full["t_us"] + 1_000_000, mark=1, temp=23.45, dist=1250)
+    p2_rec = dict(full, seq=44, t_us=full["t_us"] + 2_000_000, lat=full["lat"] + 0.0005, mark=2, hum=52.3)
+    no_fix_mark = dict(degraded, seq=45, t_us=full["t_us"] + 3_000_000, mark=3)
+
+    model.add(p1_rec)
+    model.add(p1_rec)  # duplicate UDP packet must not create a second pin
+    model.add(p2_rec)
+    model.add(no_fix_mark)  # no GNSS fix -> must not drop a pin at invalid coords
+
+    assert len(model.track_latlon) == 4  # full + p1 + dup p1 + p2 (no_fix excluded)
+    assert [pt.label for pt in model.marked_points] == ["P1", "P2"]
+    assert model.marked_points[0].temp == 23.45
+    assert model.marked_points[0].dist == 1250
+    assert model.marked_points[1].hum == 52.3
+
+    rows = dict(model.marked_points[0].detail_rows())
+    assert rows["Kayıt Zamanı"] == full["utc"]
+    assert f"{full['lat']:.7f}" in rows["Koordinat"]
+    assert "23.45 °C" == rows["Sıcaklık"]
+    assert "1250 mm" == rows["Mesafe"]
+    assert "m/s²" in rows["İvme (x,y,z)"]
+
+
+def test_live_map_mercator_roundtrip_and_scale_bar():
+    from surveypc.live_map import latlon_to_world_px, nice_scale_bar, world_px_to_latlon
+
+    lat, lon = 39.8902123, 32.7815456
+    for z in (5, 12, 17, 19):
+        wx, wy = latlon_to_world_px(lat, lon, z)
+        rlat, rlon = world_px_to_latlon(wx, wy, z)
+        assert abs(rlat - lat) < 1e-6
+        assert abs(rlon - lon) < 1e-6
+
+    px, lbl = nice_scale_bar(lat, 17)
+    assert 24 <= px <= 130
+    assert lbl.endswith("m") or lbl.endswith("km")

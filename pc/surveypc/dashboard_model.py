@@ -123,19 +123,101 @@ NO_FIX_HDOP = 99.0
 SERIES = ("temp", "pres", "hum", "dist", "az", "hdop", "sats", "latency")
 
 
+@dataclass(frozen=True)
+class MarkedPoint:
+    """Permanent observation point recorded when the hardware button is pressed."""
+
+    index: int  # sequential map label: 1 -> P1, 2 -> P2, ...
+    mark_id: int  # raw mark counter from firmware
+    seq: int | None
+    utc: str | None
+    t_s: float
+    lat: float
+    lon: float
+    alt: float | None
+    utm_zone: int | None
+    utm_hemi: str | None
+    easting: float | None
+    northing: float | None
+    fix: int | None
+    sats: int | None
+    hdop: float | None
+    spd: float | None
+    temp: float | None
+    pres: float | None
+    hum: float | None
+    dist: int | None
+    ax: float | None
+    ay: float | None
+    az: float | None
+    gx: float | None
+    gy: float | None
+    gz: float | None
+    flags: int = 0
+
+    @property
+    def label(self) -> str:
+        return f"P{self.index}"
+
+    def detail_rows(self) -> list[tuple[str, str]]:
+        """Formatted (caption, value) rows shown when clicking a point on the map."""
+        time_str = self.utc if self.utc else f"t+{self.t_s:.1f} s (UTC bekleniyor)"
+        utm_str = (
+            f"{self.utm_zone}{self.utm_hemi}  E {self.easting:.2f}  N {self.northing:.2f}"
+            if self.utm_zone is not None and self.easting is not None and self.northing is not None
+            else "—"
+        )
+        fix_name = FIX_NAMES.get(self.fix or 0, f"kalite {self.fix}")
+        sats_str = str(self.sats) if self.sats is not None else "—"
+        hdop_str = fmt(self.hdop, 2) if (self.hdop is not None and self.hdop < NO_FIX_HDOP) else "—"
+        env_ok = bool(self.flags & p.FLAG_ENV_OK)
+        dist_str = f"{self.dist} mm" if (self.flags & p.FLAG_DIST_OK and self.dist is not None) else "hedef yok"
+        accel_str = (
+            f"{fmt(self.ax, 2)}, {fmt(self.ay, 2)}, {fmt(self.az, 2)} m/s²"
+            if self.flags & p.FLAG_IMU_OK
+            else "—"
+        )
+        gyro_str = (
+            f"{fmt(self.gx, 1)}, {fmt(self.gy, 1)}, {fmt(self.gz, 1)} °/s"
+            if self.flags & p.FLAG_IMU_OK
+            else "—"
+        )
+        seq_str = str(self.seq) if self.seq is not None else "—"
+        if self.mark_id != self.index:
+            seq_str = f"{seq_str} (buton #{self.mark_id})"
+        return [
+            ("Kayıt Zamanı", time_str),
+            ("Kayıt #", seq_str),
+            ("Koordinat", f"{self.lat:.7f}, {self.lon:.7f}"),
+            ("UTM", utm_str),
+            ("Rakım", fmt(self.alt, 1, "m")),
+            ("GNSS", f"{fix_name} · {sats_str} uydu · HDOP {hdop_str}"),
+            ("Sıcaklık", fmt(self.temp, 2, "°C") if env_ok else "—"),
+            ("Basınç", fmt(self.pres, 2, "hPa") if env_ok else "—"),
+            ("Nem", fmt(self.hum, 1, "%RH") if env_ok else "—"),
+            ("Mesafe", dist_str),
+            ("İvme (x,y,z)", accel_str),
+            ("Jiroskop (x,y,z)", gyro_str),
+        ]
+
+
 @dataclass
 class DashboardModel:
-    """Rolling plot series and the survey track."""
+    """Rolling plot series, UTM track, WGS84 route and permanent marked points."""
 
     history: int = 600
     t: deque = field(init=False)
     series: dict[str, deque] = field(init=False)
     track_e: list[float] = field(default_factory=list)
     track_n: list[float] = field(default_factory=list)
+    track_latlon: list[tuple[float, float]] = field(default_factory=list)
+    last_cog: float | None = None
     marks: list[tuple[int, float, float]] = field(default_factory=list)
+    marked_points: list[MarkedPoint] = field(default_factory=list)
     origin: tuple[float, float] | None = None
     zone: str | None = None
     _t0_us: int | None = None
+    _seen_mark_keys: set[tuple[int | None, int]] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.t = deque(maxlen=self.history)
@@ -166,3 +248,48 @@ class DashboardModel:
             self.track_n.append(n)
             if rec.get("mark"):
                 self.marks.append((rec["mark"], e, n))
+
+        if flags & p.FLAG_GNSS_FIX and rec.get("lat") is not None and rec.get("lon") is not None:
+            lat, lon = float(rec["lat"]), float(rec["lon"])
+            if math.isfinite(lat) and math.isfinite(lon):
+                self.track_latlon.append((lat, lon))
+                cog = rec.get("cog")
+                if cog is not None and math.isfinite(float(cog)):
+                    self.last_cog = float(cog)
+                mark = rec.get("mark")
+                if mark:
+                    mark_int = int(mark)
+                    key = (rec.get("seq"), mark_int)
+                    if key not in self._seen_mark_keys:
+                        self._seen_mark_keys.add(key)
+                        self.marked_points.append(
+                            MarkedPoint(
+                                index=len(self.marked_points) + 1,
+                                mark_id=mark_int,
+                                seq=rec.get("seq"),
+                                utc=rec.get("utc"),
+                                t_s=self.t[-1],
+                                lat=lat,
+                                lon=lon,
+                                alt=rec.get("alt"),
+                                utm_zone=rec.get("utm_zone"),
+                                utm_hemi=rec.get("utm_hemi"),
+                                easting=rec.get("easting"),
+                                northing=rec.get("northing"),
+                                fix=rec.get("fix"),
+                                sats=rec.get("sats"),
+                                hdop=rec.get("hdop"),
+                                spd=rec.get("spd"),
+                                temp=rec.get("temp"),
+                                pres=rec.get("pres"),
+                                hum=rec.get("hum"),
+                                dist=rec.get("dist"),
+                                ax=rec.get("ax"),
+                                ay=rec.get("ay"),
+                                az=rec.get("az"),
+                                gx=rec.get("gx"),
+                                gy=rec.get("gy"),
+                                gz=rec.get("gz"),
+                                flags=flags,
+                            )
+                        )
