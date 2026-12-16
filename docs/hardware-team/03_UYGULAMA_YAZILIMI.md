@@ -26,6 +26,8 @@ Cihaz bir **telefon hotspot'una** bağlanır; dashboard'u çalıştıran bilgisa
 | `# INIT MPU6050 OK` | Sensör bulundu (FAIL ise kablolama — teşhis yazılımına dönün) |
 | `# LOG file /SURVEY_003.CSV OK` | Bu oturumun kayıt dosyası |
 | `# NET connected ...` / `# NET disconnected` | Wi-Fi durumu |
+| `# NET PC found at 172.20.10.2, switching to unicast` | Dashboard cihazı buldu; veri artık doğrudan o bilgisayara gidiyor |
+| `# NET no ping from PC for 5 s, back to 255.255.255.255` | Dashboard kapandı/bağlantı koptu; cihaz tekrar herkese yayın yapıyor (normal, panel açılınca yeniden bulur) |
 | `42,43012345,2026-11-...` | Bir ölçüm kaydı (her saniye) |
 | `# STAT ...` (10 sn'de bir) | Sağlık raporu: örnekleme aralığı, kayıp, SD, sensör hataları |
 | `# MARK 3` | Butona kısa basıldı; 3 numaralı gözlem noktası SD'ye yazılır ve canlı haritada kalıcı `P3` işareti olarak görünür |

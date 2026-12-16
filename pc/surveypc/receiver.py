@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import signal
 import csv
-import json
 import socket
 import threading
 import time
@@ -23,7 +22,7 @@ from pathlib import Path
 from typing import Callable
 
 from .clocksync import ClockSync, RunningStats, pc_now_us
-from .protocol import COLUMNS, PROTOCOL_VERSION, ProtocolError, Record, decode_packet
+from .protocol import COLUMNS, ProtocolError, Record, decode_packet, encode_ping
 from .seqtrack import SeqTracker
 
 PC_PORT = 5005
@@ -123,7 +122,7 @@ class TelemetryReceiver:
             if addr is None or self._sock is None:
                 continue
             self._ping_id += 1
-            msg = json.dumps({"v": PROTOCOL_VERSION, "type": "ping", "id": self._ping_id, "t1": pc_now_us()})
+            msg = encode_ping(self._ping_id, pc_now_us())
             try:
                 self._sock.sendto(msg.encode(), addr)
                 with self._lock:
@@ -155,8 +154,8 @@ class TelemetryReceiver:
             if kind != "data":
                 return
             rec = {c: pkt[c] for c in COLUMNS}
-            if st.seq.add(rec["seq"]) == "reboot":
-                self.sync.reset()  # device clock restarted
+            if st.seq.add(rec["seq"], boot_epoch_us=rx_us - rec["t_us"]) == "reboot":
+                self.sync.reset()  # device clock restarted: the old offset is meaningless
             lat_us = self.sync.latency_us(rec["t_us"], rx_us)
             lat_ms = None if lat_us is None else lat_us / 1000.0
             if lat_ms is not None:

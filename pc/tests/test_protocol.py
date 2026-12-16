@@ -68,3 +68,9 @@ def test_heartbeat_passes_through():
 def test_wrong_column_count():
     with pytest.raises(p.ProtocolError):
         p.parse_csv_line("1,2,3")
+
+
+def test_ping_matches_golden(golden):
+    # The firmware parses pings with a byte-level matcher (lib/telemetry), so the
+    # PC must send exactly the compact ICD 3.3 form, not json.dumps' "key": value.
+    assert p.encode_ping(7, 1700000000123456) == (golden / "ping_example.json").read_text().strip()

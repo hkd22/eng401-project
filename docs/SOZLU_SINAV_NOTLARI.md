@@ -111,12 +111,14 @@ bırakılır (0 yazılmaz — "0 °C" ile "ölçüm yok" karışmasın).
 ## 7. Haberleşme (R7)
 **S: Neden UDP, TCP değil?** TCP kaybı yeniden göndererek gizler ve gecikmeyi şişirir; UDP'de her paketin
 sıra numarası var, kayıp doğrudan sayılır. Tam veri zaten SD'de. Ayrıca IP ayarı gerekmez: cihaz önce
-yayın (broadcast) yapar, PC ping atınca adresi öğrenir.
+yayın (broadcast) yapar, PC ping atınca adresi öğrenir ve tekil (unicast) gönderir. PC 5 sn ping atmazsa
+(panel kapandı, laptop değişti) cihaz yeniden yayına döner; böylece başka bir PC onu yeniden bulabilir.
 
 **S: Gecikmeyi nasıl ölçtünüz? İki saat senkron değil ki.** NTP yöntemi: PC t1'de ping, cihaz t2'de alır
 t3'te cevaplar, PC t4'te alır. rtt = (t4−t1) − (t3−t2); offset = ((t2−t1) + (t3−t4)) / 2. Hata ≤ rtt/2;
 en küçük rtt'li ping kullanılır. Gecikme = PC alış zamanı − (örnekleme zamanı − offset). Yani sensörün
-ölçtüğü andan PC'ye ulaşana kadar geçen süre.
+ölçtüğü andan PC'ye ulaşana kadar geçen süre. Cihaz yeniden başlarsa saati sıfırlanır; PC bunu
+(alış zamanı − t_us) değerindeki sıçramadan anlar ve offset'i yeniden ölçer.
 
 **S: Veri bütünlüğü nasıl hesaplanır?** Geçerli gözlem / beklenen gözlem × 100. Beklenen = süre/periyot + 1.
 "Geçerli" farklı seviyelerde verilir (kayıt var, fix var, tüm sensörler OK). Telemetri için sıra numarası boşlukları.

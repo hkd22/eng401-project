@@ -124,3 +124,12 @@ def encode_data_json(rec: Record) -> str:
     """Encode a record as a 'data' telemetry packet, identical to the firmware."""
     body = ",".join(f'"{n}":{_format_value(k, d, rec.get(n), True)}' for n, k, d in FIELDS)
     return f'{{"v":{PROTOCOL_VERSION},"type":"data",{body}}}'
+
+
+def encode_ping(ping_id: int, t1_us: int) -> str:
+    """PC -> device latency ping (ICD 3.3, shared/golden/ping_example.json).
+
+    Compact on purpose: the firmware matches bytes, not a full JSON parser, so
+    json.dumps' default '"key": value' spacing would be ignored by the device.
+    """
+    return f'{{"v":{PROTOCOL_VERSION},"type":"ping","id":{int(ping_id)},"t1":{int(t1_us)}}}'
