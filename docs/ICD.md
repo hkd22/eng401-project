@@ -72,8 +72,10 @@ honestly; `seq` exposes every lost datagram. Full dataset is always on SD anyway
 
 - ESP32 → PC: UDP port 5005. PC → ESP32: UDP port 5006 (the device sends from 5006 too).
 - **Discovery:** the device sends to `TELEMETRY_DEFAULT_HOST` (default broadcast 255.255.255.255) until
-  the first ping arrives, then unicast to the pinging address. The PC learns the device address from
-  the source of the first packet. No IP addresses need to be configured.
+  the first ping arrives, then unicast to the pinging address. If no ping arrives for 5 s (dashboard
+  closed, laptop got a new address, another laptop takes over) it falls back to the default host, so any
+  PC can discover it again without a device reboot. The PC learns the device address from the source of
+  the first packet. No IP addresses need to be configured.
 - Wi-Fi credentials: `firmware/include/secrets.h` (git-ignored; template `secrets.example.h`).
 - Payload: one UTF-8 JSON object per datagram, `"v": 1` protocol version, `"type"` field.
 
@@ -92,13 +94,18 @@ Keys are the CSV column names (§2) in the same order, invalid values are `null`
 `net_drop` = records not sent because Wi-Fi was down (they are still on the SD card).
 
 ### 3.3 Latency measurement: `ping` / `pong` (NTP-style)
-1. PC sends `{"v":1,"type":"ping","id":7,"t1":<pc_time_us>}`.
+1. PC sends `{"v":1,"type":"ping","id":7,"t1":<pc_time_us>}` in exactly this compact form
+   (`shared/golden/ping_example.json`; firmware since 0.2.1 also tolerates JSON whitespace, 0.2.0 does not).
 2. ESP32 replies `{"v":1,"type":"pong","id":7,"t1":…,"t2":<esp rx t_us>,"t3":<esp tx t_us>}`.
 3. PC records `t4` on receive. Then
    `rtt = (t4 − t1) − (t3 − t2)`, `offset = ((t2 − t1) + (t3 − t4)) / 2`  (ESP clock − PC clock).
 4. Offset estimate = value from the ping with the **smallest rtt** in a sliding window (≈1 Hz pings).
 5. Sensor-to-PC latency for each data packet: `lat = pc_rx_us − (t_us − offset)`.
    Reported as min / mean / max (handout §9). Uncertainty ≈ rtt_min / 2 — reported alongside.
+6. Device reboot: `t_us` restarts, so the offset must be re-estimated. The PC detects a reboot from
+   `seq` (0, or far below the highest) **or** from the device clock: `pc_rx_us − t_us` is constant within
+   one boot and jumps by the previous uptime after a restart (> 3 s threshold). This also catches reboots
+   in the first ~100 records, whose new `seq` values overlap the old ones.
 
 ## 4. PC receiver log (`data/processed/telemetry_*.csv`)
 All §2 columns + `pc_rx_us` (PC monotonic receive time) + `latency_ms`.

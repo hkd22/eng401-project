@@ -2,7 +2,9 @@
 // a heartbeat every second, and answers PC pings for latency measurement.
 //
 // PC discovery: data goes to settings.host (default broadcast) until the first
-// ping arrives; afterwards it is sent unicast to the address that pinged.
+// ping arrives; afterwards it is sent unicast to the address that pinged. If
+// that PC stops pinging (dashboard closed, new laptop or address), telemetry
+// falls back to settings.host after telemetry::kPeerTimeoutUs (PeerTracker).
 // Wi-Fi credentials come from NVS (serial console 'wifi' command) or secrets.h.
 
 #include <Arduino.h>
@@ -25,8 +27,11 @@ constexpr uint64_t kHeartbeatUs = 1000000;
 constexpr uint64_t kReconnectUs = 5000000;
 
 WiFiUDP udp;
-IPAddress target;
+IPAddress defaultTarget;      // settings.host, normally broadcast
+telemetry::PeerTracker peer;  // the PC that pings us, if any
 bool udpStarted = false;
+
+IPAddress target() { return peer.hasPeer() ? IPAddress(peer.peer()) : defaultTarget; }
 
 void sendText(const char* text, size_t len, const IPAddress& to) {
   udp.beginPacket(to, telemetry::kPcPort);
@@ -40,13 +45,13 @@ void handlePings(hal::Clock& clock) {
     const uint64_t t2 = clock.nowUs();  // as close to reception as we can observe
     char in[160];
     int n = udp.read(in, sizeof(in) - 1);
+    udp.flush();  // drop the rest of an oversized datagram, else parsePacket() returns 0 forever
     if (n <= 0) continue;
     in[n] = '\0';
     telemetry::Ping ping;
     if (!telemetry::parsePing(in, ping)) continue;
-    if (target != udp.remoteIP()) {
-      target = udp.remoteIP();
-      serialPrintf("# NET PC found at %s, switching to unicast", target.toString().c_str());
+    if (peer.onPing(static_cast<uint32_t>(udp.remoteIP()), t2)) {
+      serialPrintf("# NET PC found at %s, switching to unicast", udp.remoteIP().toString().c_str());
     }
     char out[160];
     size_t len = telemetry::encodePong(ping, t2, clock.nowUs(), out, sizeof(out));
@@ -61,7 +66,7 @@ std::atomic<uint32_t> netDrops{0};
 
 void netTask(void*) {
   hal::Devices& d = hal::devices();
-  if (!target.fromString(settings.host)) target = IPAddress(255, 255, 255, 255);
+  if (!defaultTarget.fromString(settings.host)) defaultTarget = IPAddress(255, 255, 255, 255);
   if (settings.ssid[0] == '\0') {
     serialPrintf("# NET no Wi-Fi configured. Type: wifi \"<hotspot name>\" \"<password>\"  then: reboot");
     record::Record r;
@@ -99,10 +104,14 @@ void netTask(void*) {
     }
 
     if (connected && udpStarted) handlePings(d.clock);
+    if (peer.expire(now)) {
+      serialPrintf("# NET no ping from PC for %lu s, back to %s",
+                   static_cast<unsigned long>(telemetry::kPeerTimeoutUs / 1000000ULL), defaultTarget.toString().c_str());
+    }
 
     if (xQueueReceive(netQueue, &r, pdMS_TO_TICKS(kQueueWaitMs)) == pdTRUE) {
       size_t len = record::toJson(r, json, sizeof(json));
-      if (connected && udpStarted && len > 0) sendText(json, len, target);
+      if (connected && udpStarted && len > 0) sendText(json, len, target());
       else ++netDrops;  // the SD card still has the record
     }
 
@@ -121,7 +130,7 @@ void netTask(void*) {
                               netDrops.load(),
                               build_info::version()};
       size_t len = telemetry::encodeHeartbeat(hb, json, sizeof(json));
-      if (len > 0) sendText(json, len, target);
+      if (len > 0) sendText(json, len, target());
     }
   }
 }
